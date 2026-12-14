@@ -1,5 +1,8 @@
 # Java Code Assignment
 
+> **Solution overview, design decisions and test documentation:** see the [repository README](../README.md)
+> and [docs/TESTING.md](../docs/TESTING.md).
+
 This is a short code assignment that explores various aspects of software development, including API implementation, documentation, persistence layer handling, and testing.
 
 ## About the assignment
@@ -14,9 +17,10 @@ This is based on https://github.com/quarkusio/quarkus-quickstarts
 
 To compile and run this demo you will need:
 
-- JDK 17+
+- JDK 17 or 21 (on JDK 25 see [docs/TESTING.md](../docs/TESTING.md#2-running-the-tests))
 
-In addition, you will need either a PostgreSQL database, or Docker to run one.
+In addition, you will need either a PostgreSQL database, or Docker/Podman to run one
+(dev mode and tests start one automatically through Quarkus Dev Services).
 
 ### Configuring JDK 17+
 
