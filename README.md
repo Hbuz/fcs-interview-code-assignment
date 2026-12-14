@@ -1,5 +1,7 @@
 # Fulfilment monolith: code assignment
 
+[![CI](https://github.com/Hbuz/fcs-interview-code-assignment/actions/workflows/ci.yml/badge.svg)](https://github.com/Hbuz/fcs-interview-code-assignment/actions/workflows/ci.yml)
+
 Solution to the [Java code assignment](java-assignment/CODE_ASSIGNMENT.md): a Quarkus 3 / Hibernate ORM
 Panache / PostgreSQL service that manages **stores, products, warehouses** and the **fulfilment
 assignments** between them.
