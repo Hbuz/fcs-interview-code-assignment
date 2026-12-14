@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: java-assignment
+
+jobs:
+  build:
+    name: Build and test (JDK ${{ matrix.java }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21']
+
+    # A PostgreSQL service instead of Quarkus Dev Services: no Testcontainers and Docker API
+    # version coupling on the runner, and the database is ready before the build starts.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: quarkus
+          POSTGRES_PASSWORD: quarkus
+          POSTGRES_DB: quarkus
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quarkus"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # setting the URL turns Dev Services off for @QuarkusTest and @QuarkusIntegrationTest
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://localhost:5432/quarkus
+      QUARKUS_DATASOURCE_USERNAME: quarkus
+      QUARKUS_DATASOURCE_PASSWORD: quarkus
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+
+      - name: Build, test and check coverage
+        run: ./mvnw -B -ntp verify
+
+      - name: Publish coverage summary
+        if: always() && matrix.java == '21'
+        run: |
+          csv=target/site/jacoco/jacoco.csv
+          if [ -f "$csv" ]; then
+            awk -F, 'NR > 1 { bm += $6; bc += $7; lm += $8; lc += $9 }
+              END {
+                printf "### Test coverage (JaCoCo)\n\n| Metric | Coverage |\n|---|---|\n"
+                printf "| Lines | %.1f %% |\n| Branches | %.1f %% |\n", 100 * lc / (lm + lc), 100 * bc / (bm + bc)
+              }' "$csv" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload coverage report
+        if: always() && matrix.java == '21'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: java-assignment/target/site/jacoco/
+          if-no-files-found: ignore
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-jdk${{ matrix.java }}
+          path: |
+            java-assignment/target/surefire-reports/
+            java-assignment/target/failsafe-reports/
+          if-no-files-found: ignore
+
+  container-image:
+    name: Container image
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Package the application
+        run: ./mvnw -B -ntp package -DskipTests
+
+      - uses: docker/setup-buildx-action@v3
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=sha
+
+      - name: Log in to GitHub Container Registry
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # built on every run to prove the image builds; pushed only for release tags (v*)
+      - name: Build (and push on release tags)
+        uses: docker/build-push-action@v6
+        with:
+          context: java-assignment
+          file: java-assignment/src/main/docker/Dockerfile.jvm
+          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
